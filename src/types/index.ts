@@ -152,10 +152,14 @@ export interface RGBCurveProps {
   styles?: RGBCurveStyles;
   /** Show/hide channel tabs */
   showTabs?: boolean;
-  /** Show/hide histogram */
+  /** Show/hide histogram. Overrides `styles.histogram.show` when set. Default: false */
   showHistogram?: boolean;
-  /** Histogram data (256 values) */
-  histogramData?: Uint8Array;
+  /**
+   * Histogram data: 256 counts, one per intensity level. Bars are scaled to the
+   * largest value, so raw pixel counts work — use a Uint32Array or number[] for
+   * them, since a Uint8Array wraps around above 255.
+   */
+  histogramData?: ArrayLike<number>;
   /** Disable interaction */
   disabled?: boolean;
   /** Class name for container */

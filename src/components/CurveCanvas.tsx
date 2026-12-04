@@ -30,7 +30,7 @@ interface CurveCanvasProps {
   curveStyle?: CurveLineStyle;
   controlPointStyle?: ControlPointStyle;
   histogramStyle?: HistogramStyle;
-  histogramData?: Uint8Array;
+  histogramData?: ArrayLike<number>;
   wrapperStyle?: CSSProperties;
   disabled?: boolean;
   interpolation?: 'monotone' | 'catmullRom';
@@ -161,16 +161,18 @@ export const CurveCanvas = memo(function CurveCanvas({
         ref={canvasRef}
         style={{
           display: 'block',
+          // Let pointer events drive dragging on touch screens instead of scrolling
+          touchAction: disabled ? 'auto' : 'none',
           cursor: disabled
             ? 'not-allowed'
             : hoveredPointIndex !== null
             ? 'grab'
             : 'crosshair',
         }}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseLeave}
+        onPointerDown={handleMouseDown}
+        onPointerMove={handleMouseMove}
+        onPointerUp={handleMouseUp}
+        onPointerLeave={handleMouseLeave}
         onDoubleClick={handleDoubleClick}
       />
     </div>
@@ -228,7 +230,7 @@ function drawGrid(
 // Helper function to draw the histogram
 function drawHistogram(
   ctx: CanvasRenderingContext2D,
-  data: Uint8Array,
+  data: ArrayLike<number>,
   style: HistogramStyle,
   width: number,
   height: number

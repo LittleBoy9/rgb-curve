@@ -54,7 +54,7 @@ Professional color grading curves like Adobe Lightroom, Premiere Pro, and Photos
 
 **⚡ Fast & Lightweight**
 - Zero dependencies (only React as peer dep)
-- ~6KB gzipped
+- ~5 KB minified + gzipped
 - Optimized canvas rendering
 
 </td>
@@ -158,12 +158,12 @@ function App() {
 <th width="70%">Description</th>
 </tr>
 <tr>
-<td><kbd>Click</kbd> on curve</td>
-<td>Add a new control point</td>
+<td><kbd>Click</kbd> / <kbd>tap</kbd> on the graph</td>
+<td>Add a new control point at that position</td>
 </tr>
 <tr>
 <td><kbd>Drag</kbd> a point</td>
-<td>Adjust the curve shape</td>
+<td>Adjust the curve shape (mouse, touch or pen; the drag keeps tracking outside the graph)</td>
 </tr>
 <tr>
 <td><kbd>Double-click</kbd> a point</td>
@@ -272,9 +272,9 @@ function App() {
 
 <tr>
 <td><code>histogramData</code></td>
-<td><code>Uint8Array</code></td>
+<td><code>ArrayLike&lt;number&gt;</code></td>
 <td><code>—</code></td>
-<td>Histogram data (256 values)</td>
+<td>Histogram data: 256 counts, one per level. Bars are scaled to the largest value, so raw pixel counts work (use <code>number[]</code> or <code>Uint32Array</code>; a <code>Uint8Array</code> wraps above 255)</td>
 </tr>
 
 <tr>
@@ -665,7 +665,7 @@ styles={{
 
 ```ts
 interface HistogramStyle {
-  show?: boolean;     // Show/hide histogram
+  show?: boolean;     // Show/hide histogram (the showHistogram prop wins when set)
   opacity?: number;   // Histogram opacity (0-1)
   fillColor?: string; // Histogram bar color
 }
@@ -674,7 +674,7 @@ interface HistogramStyle {
 ```tsx
 <RGBCurve
   showHistogram={true}
-  histogramData={myHistogramData} // Uint8Array of 256 values
+  histogramData={myHistogramData} // 256 counts, e.g. number[] or Uint32Array
   styles={{
     histogram: {
       opacity: 0.4,
@@ -857,6 +857,7 @@ interface HistogramStyle {
 The LUT (Look-Up Table) returned by `onChange` enables fast, real-time pixel processing:
 
 ```tsx
+import { useRef } from 'react';
 import { RGBCurve, applyLUT, LUTData } from 'rgb-curve';
 
 function ImageEditor() {

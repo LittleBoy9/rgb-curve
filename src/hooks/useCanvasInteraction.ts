@@ -112,6 +112,11 @@ export function useCanvasInteraction(
         // Start dragging existing point
         setActivePointIndex(pointIndex);
         isDragging.current = true;
+        // When wired to pointer events (as CurveCanvas does), capture the pointer
+        // so a drag keeps tracking outside the canvas and works for touch and pen.
+        if ('pointerId' in e && typeof e.currentTarget.setPointerCapture === 'function') {
+          e.currentTarget.setPointerCapture((e as unknown as PointerEvent).pointerId);
+        }
       } else {
         // Add new point
         const curvePoint = canvasToCurve(pos.x, pos.y);
@@ -180,16 +185,21 @@ export function useCanvasInteraction(
     [disabled, getCanvasPosition, findPointAtPosition, channel, onRemovePoint]
   );
 
-  // Handle global mouse up (in case mouse leaves canvas while dragging)
+  // End a drag wherever the pointer is released (or the browser cancels it,
+  // e.g. a touch turning into a system gesture)
   useEffect(() => {
-    const handleGlobalMouseUp = () => {
+    const handleGlobalRelease = () => {
       isDragging.current = false;
       setActivePointIndex(null);
     };
 
-    window.addEventListener('mouseup', handleGlobalMouseUp);
+    window.addEventListener('mouseup', handleGlobalRelease);
+    window.addEventListener('pointerup', handleGlobalRelease);
+    window.addEventListener('pointercancel', handleGlobalRelease);
     return () => {
-      window.removeEventListener('mouseup', handleGlobalMouseUp);
+      window.removeEventListener('mouseup', handleGlobalRelease);
+      window.removeEventListener('pointerup', handleGlobalRelease);
+      window.removeEventListener('pointercancel', handleGlobalRelease);
     };
   }, []);
 

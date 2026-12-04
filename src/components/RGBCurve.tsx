@@ -32,7 +32,7 @@ export const RGBCurve = forwardRef<RGBCurveRef, RGBCurveProps>(
       onChannelChange,
       styles = {},
       showTabs = true,
-      showHistogram = false,
+      showHistogram,
       histogramData,
       disabled = false,
       className,
@@ -160,7 +160,7 @@ export const RGBCurve = forwardRef<RGBCurveRef, RGBCurveProps>(
           controlPointStyle={mergedStyles.controlPoint}
           histogramStyle={{
             ...mergedStyles.histogram,
-            show: showHistogram,
+            show: showHistogram ?? mergedStyles.histogram.show,
           }}
           histogramData={histogramData}
           wrapperStyle={mergedStyles.canvasWrapper}

@@ -3,17 +3,22 @@
   "version": "1.0.2",
   "description": "A fast, lightweight RGB curve editor component for React - like Lightroom/Premiere Pro color grading",
   "homepage": "https://github.com/LittleBoy9/rgb-curve",
-   "bugs": {
-      "url": "https://github.com/LittleBoy9/rgb-curve/issues"
+  "bugs": {
+    "url": "https://github.com/LittleBoy9/rgb-curve/issues"
   },
   "main": "dist/index.js",
   "module": "dist/index.mjs",
   "types": "dist/index.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
     }
   },
   "files": [
@@ -22,9 +27,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:lib": "vite build --mode lib",
+    "build:lib": "vite build --mode lib && cp dist/index.d.ts dist/index.d.mts",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepack": "npm run build:lib",
+    "prepublishOnly": "npm run typecheck"
   },
   "keywords": [
     "rgb",
