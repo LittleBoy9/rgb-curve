@@ -1,13 +1,20 @@
 import { useState, useCallback, useRef, useEffect, MouseEvent } from 'react';
 import { CurvePoint, Channel } from '../types';
-import { sortPoints, isPointNear } from '../utils/curve';
+import { sortPoints, isPointNear, clamp } from '../utils/curve';
 import { POINT_HIT_THRESHOLD } from '../utils/constants';
 
 interface UseCanvasInteractionOptions {
   points: CurvePoint[];
   channel: Channel;
+  /** Width of the plot area (the 0-255 square), excluding padding */
   width: number;
+  /** Height of the plot area, excluding padding */
   height: number;
+  /**
+   * Space between the canvas edge and the plot area, so handles on the
+   * edges are drawn (and hit-testable) in full. Default: 0
+   */
+  padding?: number;
   disabled?: boolean;
   onAddPoint: (channel: Channel, point: CurvePoint) => void;
   onRemovePoint: (channel: Channel, index: number) => void;
@@ -32,6 +39,7 @@ export function useCanvasInteraction(
     channel,
     width,
     height,
+    padding = 0,
     disabled = false,
     onAddPoint,
     onRemovePoint,
@@ -44,12 +52,13 @@ export function useCanvasInteraction(
   );
   const isDragging = useRef(false);
 
-  // Convert canvas coordinates to curve coordinates (0-255)
+  // Convert plot-area coordinates to curve coordinates (0-255). Clamped, as
+  // the padding around the plot area can report positions just outside it.
   const canvasToCurve = useCallback(
     (canvasX: number, canvasY: number): CurvePoint => {
       return {
-        x: Math.round((canvasX / width) * 255),
-        y: Math.round((1 - canvasY / height) * 255), // Flip Y axis
+        x: clamp(Math.round((canvasX / width) * 255), 0, 255),
+        y: clamp(Math.round((1 - canvasY / height) * 255), 0, 255), // Flip Y axis
       };
     },
     [width, height]
@@ -89,16 +98,16 @@ export function useCanvasInteraction(
     [points, curveToCanvas]
   );
 
-  // Get canvas position from mouse event
+  // Get position relative to the plot area from a mouse event
   const getCanvasPosition = useCallback(
     (e: MouseEvent<HTMLCanvasElement>): { x: number; y: number } => {
       const rect = e.currentTarget.getBoundingClientRect();
       return {
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top,
+        x: e.clientX - rect.left - padding,
+        y: e.clientY - rect.top - padding,
       };
     },
-    []
+    [padding]
   );
 
   const handleMouseDown = useCallback(

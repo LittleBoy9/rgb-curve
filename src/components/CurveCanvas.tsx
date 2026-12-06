@@ -2,8 +2,12 @@ import {
   useRef,
   useEffect,
   useCallback,
+  useId,
+  useMemo,
+  useState,
   memo,
   CSSProperties,
+  KeyboardEvent,
 } from 'react';
 import {
   CurvePoint,
@@ -15,11 +19,13 @@ import {
 } from '../types';
 import {
   sortPoints,
+  clamp,
   monotoneCubicInterpolation,
   catmullRomInterpolation,
+  CHANNEL_INFO,
 } from '../utils/curve';
 import { useCanvasInteraction } from '../hooks/useCanvasInteraction';
-import { DEFAULT_STYLES } from '../utils/constants';
+import { DEFAULT_STYLES, MIN_POINT_DISTANCE } from '../utils/constants';
 
 interface CurveCanvasProps {
   width: number;
@@ -39,6 +45,26 @@ interface CurveCanvasProps {
   onUpdatePoint: (channel: Channel, index: number, point: CurvePoint) => void;
 }
 
+/** Keyboard focus ring around a control point */
+const FOCUS_RING_WIDTH = 2;
+const FOCUS_RING_GAP = 2;
+
+/** Keyboard step sizes, in curve units (0-255) */
+const KEY_STEP = 1;
+const KEY_STEP_LARGE = 10;
+
+const VISUALLY_HIDDEN: CSSProperties = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  padding: 0,
+  margin: -1,
+  overflow: 'hidden',
+  clip: 'rect(0, 0, 0, 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+};
+
 export const CurveCanvas = memo(function CurveCanvas({
   width,
   height,
@@ -57,6 +83,32 @@ export const CurveCanvas = memo(function CurveCanvas({
   onUpdatePoint,
 }: CurveCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const pointRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const pendingFocusRef = useRef<number | null>(null);
+  const [focusedPointIndex, setFocusedPointIndex] = useState<number | null>(
+    null
+  );
+  const hintId = useId();
+
+  // Inset the plot area (the 0-255 square) so control points on its edges
+  // are drawn, and hit-testable, in full instead of being clipped by the
+  // canvas edge. The padding fits the largest drawn handle (hovered/active)
+  // plus the keyboard focus ring. The canvas itself stays width x height.
+  const pointStyle = { ...DEFAULT_STYLES.controlPoint, ...controlPointStyle };
+  const maxHandleRadius =
+    pointStyle.radius! * Math.max(pointStyle.hoverScale!, 1);
+  const padding = Math.ceil(
+    maxHandleRadius +
+      Math.max(pointStyle.strokeWidth! / 2, FOCUS_RING_GAP + FOCUS_RING_WIDTH)
+  );
+  const plotWidth = Math.max(1, width - padding * 2);
+  const plotHeight = Math.max(1, height - padding * 2);
+
+  const sortedPoints = useMemo(() => sortPoints(points), [points]);
+  const interpolateFn =
+    interpolation === 'monotone'
+      ? monotoneCubicInterpolation
+      : catmullRomInterpolation;
 
   const {
     activePointIndex,
@@ -69,13 +121,21 @@ export const CurveCanvas = memo(function CurveCanvas({
   } = useCanvasInteraction({
     points,
     channel,
-    width,
-    height,
+    width: plotWidth,
+    height: plotHeight,
+    padding,
     disabled,
     onAddPoint,
     onRemovePoint,
     onUpdatePoint,
   });
+
+  // A keyboard-focused point is highlighted like a dragged one
+  const keyboardIndex =
+    focusedPointIndex !== null && focusedPointIndex < sortedPoints.length
+      ? focusedPointIndex
+      : null;
+  const highlightedIndex = activePointIndex ?? keyboardIndex;
 
   // Get device pixel ratio for sharp rendering
   const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
@@ -91,33 +151,30 @@ export const CurveCanvas = memo(function CurveCanvas({
     // Clear canvas
     ctx.clearRect(0, 0, width * dpr, height * dpr);
 
-    // Scale for device pixel ratio
+    // Scale for device pixel ratio, then move to the plot area
     ctx.save();
     ctx.scale(dpr, dpr);
+    ctx.translate(padding, padding);
 
     // Draw histogram if provided
     if (histogramStyle?.show && histogramData) {
-      drawHistogram(ctx, histogramData, histogramStyle, width, height);
+      drawHistogram(ctx, histogramData, histogramStyle, plotWidth, plotHeight);
     }
 
     // Draw grid
-    drawGrid(ctx, gridStyle, width, height);
+    drawGrid(ctx, gridStyle, plotWidth, plotHeight);
 
     // Draw curve
-    const interpolateFn =
-      interpolation === 'monotone'
-        ? monotoneCubicInterpolation
-        : catmullRomInterpolation;
-    drawCurve(ctx, points, curveStyle, width, height, interpolateFn);
+    drawCurve(ctx, points, curveStyle, plotWidth, plotHeight, interpolateFn);
 
     // Draw control points
     drawControlPoints(
       ctx,
       points,
       controlPointStyle,
-      width,
-      height,
-      activePointIndex,
+      plotWidth,
+      plotHeight,
+      highlightedIndex,
       hoveredPointIndex
     );
 
@@ -125,6 +182,9 @@ export const CurveCanvas = memo(function CurveCanvas({
   }, [
     width,
     height,
+    padding,
+    plotWidth,
+    plotHeight,
     dpr,
     points,
     gridStyle,
@@ -132,8 +192,8 @@ export const CurveCanvas = memo(function CurveCanvas({
     controlPointStyle,
     histogramStyle,
     histogramData,
-    interpolation,
-    activePointIndex,
+    interpolateFn,
+    highlightedIndex,
     hoveredPointIndex,
   ]);
 
@@ -155,26 +215,157 @@ export const CurveCanvas = memo(function CurveCanvas({
     draw();
   }, [width, height, dpr, draw]);
 
+  // Move focus to a point added from the keyboard once it exists
+  useEffect(() => {
+    const index = pendingFocusRef.current;
+    pendingFocusRef.current = null;
+    if (index !== null) pointRefs.current[index]?.focus();
+  }, [points]);
+
+  const handlePointKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLDivElement>, index: number) => {
+      if (disabled) return;
+      const point = sortedPoints[index];
+      if (!point) return;
+
+      const last = sortedPoints.length - 1;
+      const step = e.shiftKey ? KEY_STEP_LARGE : KEY_STEP;
+      const move = (dx: number, dy: number) =>
+        onUpdatePoint(channel, index, { x: point.x + dx, y: point.y + dy });
+
+      switch (e.key) {
+        case 'ArrowUp':
+          move(0, step);
+          break;
+        case 'ArrowDown':
+          move(0, -step);
+          break;
+        case 'ArrowRight':
+          move(step, 0);
+          break;
+        case 'ArrowLeft':
+          move(-step, 0);
+          break;
+        case 'PageUp':
+          move(0, KEY_STEP_LARGE);
+          break;
+        case 'PageDown':
+          move(0, -KEY_STEP_LARGE);
+          break;
+        case 'Delete':
+        case 'Backspace':
+          // End points can't be removed (same rule as double-click).
+          // Focus stays on this slot, which now holds the next point.
+          if (index > 0 && index < last) onRemovePoint(channel, index);
+          break;
+        case 'Insert':
+        case '+':
+        case '=': {
+          // Add a point on the curve, halfway to the next point (or to the
+          // previous one from the last point), if there is room for it
+          const from = index < last ? index : index - 1;
+          const a = sortedPoints[from];
+          const b = sortedPoints[from + 1];
+          if (!a || !b || b.x - a.x < MIN_POINT_DISTANCE * 2) break;
+          const x = Math.round((a.x + b.x) / 2);
+          const y = clamp(Math.round(interpolateFn(sortedPoints, x)), 0, 255);
+          pendingFocusRef.current = from + 1;
+          onAddPoint(channel, { x, y });
+          break;
+        }
+        default:
+          return;
+      }
+      e.preventDefault();
+    },
+    [
+      disabled,
+      sortedPoints,
+      channel,
+      interpolateFn,
+      onUpdatePoint,
+      onRemovePoint,
+      onAddPoint,
+    ]
+  );
+
+  const channelLabel = CHANNEL_INFO[channel].label;
+  const ringSize = (maxHandleRadius + FOCUS_RING_GAP) * 2;
+
   return (
     <div style={wrapperStyle}>
-      <canvas
-        ref={canvasRef}
-        style={{
-          display: 'block',
-          // Let pointer events drive dragging on touch screens instead of scrolling
-          touchAction: disabled ? 'auto' : 'none',
-          cursor: disabled
-            ? 'not-allowed'
-            : hoveredPointIndex !== null
-            ? 'grab'
-            : 'crosshair',
-        }}
-        onPointerDown={handleMouseDown}
-        onPointerMove={handleMouseMove}
-        onPointerUp={handleMouseUp}
-        onPointerLeave={handleMouseLeave}
-        onDoubleClick={handleDoubleClick}
-      />
+      <div
+        role="group"
+        aria-label={`${channelLabel} curve editor`}
+        style={{ position: 'relative', width, height }}
+      >
+        <canvas
+          ref={canvasRef}
+          style={{
+            display: 'block',
+            // Let pointer events drive dragging on touch screens instead of scrolling
+            touchAction: disabled ? 'auto' : 'none',
+            cursor: disabled
+              ? 'not-allowed'
+              : hoveredPointIndex !== null
+              ? 'grab'
+              : 'crosshair',
+          }}
+          onPointerDown={handleMouseDown}
+          onPointerMove={handleMouseMove}
+          onPointerUp={handleMouseUp}
+          onPointerLeave={handleMouseLeave}
+          onDoubleClick={handleDoubleClick}
+        />
+        {/*
+          One focusable slider per control point, laid over the canvas so
+          keyboard and screen reader users can reach and edit the points.
+          They ignore the pointer, so mouse/touch/pen still go to the canvas.
+        */}
+        {sortedPoints.map((point, index) => (
+          <div
+            key={index}
+            ref={(el) => {
+              pointRefs.current[index] = el;
+            }}
+            role="slider"
+            tabIndex={disabled ? -1 : 0}
+            aria-label={`${channelLabel} curve point ${index + 1} of ${
+              sortedPoints.length
+            }`}
+            aria-describedby={hintId}
+            aria-disabled={disabled || undefined}
+            aria-valuemin={0}
+            aria-valuemax={255}
+            aria-valuenow={point.y}
+            aria-valuetext={`Input ${point.x}, output ${point.y}`}
+            onKeyDown={(e) => handlePointKeyDown(e, index)}
+            onFocus={() => setFocusedPointIndex(index)}
+            onBlur={() => setFocusedPointIndex(null)}
+            style={{
+              position: 'absolute',
+              left: padding + (point.x / 255) * plotWidth - ringSize / 2,
+              top: padding + (1 - point.y / 255) * plotHeight - ringSize / 2,
+              width: ringSize,
+              height: ringSize,
+              borderRadius: '50%',
+              boxSizing: 'border-box',
+              pointerEvents: 'none',
+              outline: 'none',
+              boxShadow:
+                index === keyboardIndex
+                  ? `0 0 0 ${FOCUS_RING_WIDTH}px ${pointStyle.activeFill}`
+                  : 'none',
+            }}
+          />
+        ))}
+        <span id={hintId} style={VISUALLY_HIDDEN}>
+          Arrow keys move the point, hold Shift for bigger steps. Up and down
+          change the output, left and right the input. Delete removes the
+          point, Insert or plus adds one after it. The end points can only
+          move up and down and cannot be removed.
+        </span>
+      </div>
     </div>
   );
 });

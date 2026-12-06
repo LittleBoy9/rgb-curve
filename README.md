@@ -173,6 +173,22 @@ function App() {
 <td><kbd>Click</kbd> tabs</td>
 <td>Switch between Master/R/G/B channels</td>
 </tr>
+<tr>
+<td><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd></td>
+<td>Move focus through the channel tabs and the control points (each point is a focusable slider)</td>
+</tr>
+<tr>
+<td><kbd>↑</kbd> <kbd>↓</kbd> / <kbd>←</kbd> <kbd>→</kbd></td>
+<td>Move the focused point's output / input by 1 (hold <kbd>Shift</kbd> for 10; <kbd>PageUp</kbd>/<kbd>PageDown</kbd> also step the output by 10). End points only move up and down</td>
+</tr>
+<tr>
+<td><kbd>Delete</kbd> / <kbd>Backspace</kbd></td>
+<td>Remove the focused point (end points can't be removed)</td>
+</tr>
+<tr>
+<td><kbd>Insert</kbd> / <kbd>+</kbd></td>
+<td>Add a point on the curve halfway to the next point, and focus it</td>
+</tr>
 </table>
 
 <br />
